@@ -1,0 +1,9 @@
+dataset,original_rows,original_columns,synthetic_rows,synthetic_columns,output_path
+adult,48842,15,48842,15,/home/runner/work/TABDIFF/TABDIFF/synthetic_outputs/adult.csv
+default,30000,24,30000,24,/home/runner/work/TABDIFF/TABDIFF/synthetic_outputs/default.csv
+shoppers,12330,18,12330,18,/home/runner/work/TABDIFF/TABDIFF/synthetic_outputs/shoppers.csv
+magic,19020,11,19020,11,/home/runner/work/TABDIFF/TABDIFF/synthetic_outputs/magic.csv
+beijing,43824,12,43824,12,/home/runner/work/TABDIFF/TABDIFF/synthetic_outputs/beijing.csv
+news,39644,48,39644,48,/home/runner/work/TABDIFF/TABDIFF/synthetic_outputs/news.csv
+news_nocat,39644,46,39644,46,/home/runner/work/TABDIFF/TABDIFF/synthetic_outputs/news_nocat.csv
+diabetes,101766,37,101766,37,/home/runner/work/TABDIFF/TABDIFF/synthetic_outputs/diabetes.csv

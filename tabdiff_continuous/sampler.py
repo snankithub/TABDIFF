@@ -59,37 +59,50 @@ def _heun_step(
     registry: ColumnRegistry,
     schedules: dict[str, ColumnSchedule],
 ) -> dict[str, torch.Tensor]:
-    """Heun/EDM second-order integration with optional churn renoise."""
-    B = next(iter(xt.values())).size(0)
+    """Heun/EDM second-order integration with churn renoise."""
     device = next(iter(xt.values())).device
 
-    # Churn: add noise to observed cells at same t for heavy-tailed consistency.
+    # Churn: EDM-style stochastic renoise using an increased noise level sigma_hat.
+    # The increment (sigma_hat - sigma) is what gets added on top of the already-noised xt.
+    S_churn = 0.0  # set to >0 to enable stochastic churn; 0 gives deterministic Heun.
+    S_min = 0.0
+    S_max = float("inf")
+    S_noise = 1.0
+
     churned: dict[str, torch.Tensor] = {}
     for col, spec in registry.items():
         schedule = schedules[col]
         sigma = schedule.sigma(t)
         sigma_t = sigma if xt[col].ndim == 1 else sigma.view(-1, 1)
+
+        # Compute churned sigma_hat.
+        gamma = (
+            S_churn / 1000
+            if (S_min <= sigma_t).any() and (sigma_t <= S_max).any()
+            else torch.zeros_like(sigma_t)
+        )
+        sigma_hat = sigma_t + gamma * sigma_t
+        sigma_delta = (sigma_hat ** 2 - sigma_t ** 2).clamp(min=0.0).sqrt()
+
         if spec.type == ColumnType.NUMERICAL and spec.heavy_tailed:
             pi = schedule.pi.item() if schedule.pi is not None else 1.0
             nu = schedule.get_nu()
         else:
             pi = 1.0
             nu = None
-        churned[col] = forward_kernel(xt[col], sigma_t, pi, nu)
+
+        churned[col] = forward_kernel(xt[col], sigma_delta, pi, nu)
 
     x0_hat2 = model(churned, t)
 
-    # Denoising velocity dx/dt for ODE: d_xt = (xt - x0_hat) / t  (probability flow).
-    # Heun update: use average of two velocity estimates.
+    # Probability-flow ODE velocity: d_xt = (xt - x0_hat) / sigma.
     denom_t = t.clamp(min=1e-6)
-    denom_next = t_next.clamp(min=1e-6)
 
     out: dict[str, torch.Tensor] = {}
     for col in xt.keys():
         v1 = (xt[col] - x0_hat[col]) / denom_t.view(-1, 1) if xt[col].ndim > 1 else (xt[col] - x0_hat[col]) / denom_t
         v2 = (churned[col] - x0_hat2[col]) / denom_t.view(-1, 1) if xt[col].ndim > 1 else (churned[col] - x0_hat2[col]) / denom_t
         v_avg = 0.5 * (v1 + v2)
-        # Simple Euler step from t to t_next.
         delta = (t_next - t).view(-1, 1) if xt[col].ndim > 1 else (t_next - t)
         out[col] = xt[col] + delta * v_avg
 

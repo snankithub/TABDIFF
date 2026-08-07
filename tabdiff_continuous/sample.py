@@ -1,6 +1,7 @@
 """End-to-end sampling entrypoint."""
 from __future__ import annotations
 
+from collections import defaultdict
 from pathlib import Path
 from typing import Callable
 
@@ -31,37 +32,6 @@ def build_noise_batch(
         else:
             batch[col] = torch.randn(n, device=device) * sigma
     return batch
-
-
-def decode_batch(
-    xt: dict[str, torch.Tensor],
-    x0_hat: dict[str, torch.Tensor],
-    registry: ColumnRegistry,
-    numerical_encoders: dict,
-    ordinal_cutpoints: dict,
-    nominal_indices: dict,
-) -> tuple[pd.DataFrame, dict]:
-    """Decode continuous latents back to original tabular space."""
-    data: dict[str, np.ndarray] = {}
-    diagnostics: dict = {}
-
-    for col, spec in registry.items():
-        if spec.type == ColumnType.NUMERICAL:
-            vals = numerical_encoders[col].inverse_transform(xt[col])
-            data[col] = vals.numpy()
-        elif spec.type == ColumnType.ORDINAL:
-            from tabdiff_continuous.data.encoders.ordinal import decode_ordinal
-
-            idx = decode_ordinal(xt[col], ordinal_cutpoints[col])
-            cats = [nominal_indices[col][i] for i in range(spec.cardinality)]
-            # nominal_indices for ordinal maps int -> category if stored similarly.
-            data[col] = np.array([cats[i.item()] for i in idx])
-        elif spec.type == ColumnType.NOMINAL:
-            E_target = None  # placeholder; will be filled below
-            break
-
-    # Need model to access E_target; decode logic moved to decode_with_model.
-    return pd.DataFrame(data), diagnostics
 
 
 def decode_with_model(
@@ -106,41 +76,41 @@ def decode_with_model(
     return pd.DataFrame(data), diagnostics
 
 
-def sample_table(
+def _sample_single_batch(
     model: Denoiser,
     registry: ColumnRegistry,
     schedules: dict[str, ColumnSchedule],
-    n: int,
+    batch_size: int,
     num_steps: int,
-    observed: dict[str, torch.Tensor] | None = None,
-    observed_mask: dict[str, torch.Tensor] | None = None,
-    constraint_fns: list[Callable] | None = None,
-    guidance_scale_fn: Callable[[torch.Tensor], float] | None = None,
-    numerical_encoders: dict | None = None,
-    ordinal_cutpoints: dict | None = None,
-    nominal_index_maps: dict | None = None,
+    observed: dict[str, torch.Tensor] | None,
+    observed_mask: dict[str, torch.Tensor] | None,
+    constraint_fns: list[Callable] | None,
+    guidance_scale_fn: Callable[[torch.Tensor], float] | None,
+    numerical_encoders: dict | None,
+    ordinal_cutpoints: dict | None,
+    nominal_index_maps: dict | None,
 ) -> tuple[pd.DataFrame, dict]:
-    """Sample a synthetic table end to end."""
+    """Sample one batch of size batch_size."""
     device = next(model.parameters()).device
-    xt = build_noise_batch(n, registry, schedules, device)
+    xt = build_noise_batch(batch_size, registry, schedules, device)
 
     if observed is None:
-        observed: dict[str, torch.Tensor] = {}
-        observed_mask: dict[str, torch.Tensor] = {}
+        observed = {}
+        observed_mask = {}
         for col, spec in registry.items():
             if spec.type == ColumnType.NOMINAL:
-                observed[col] = torch.zeros(n, dtype=torch.long, device=device)
+                observed[col] = torch.zeros(batch_size, dtype=torch.long, device=device)
             else:
                 observed[col] = torch.zeros_like(xt[col])
-            observed_mask[col] = torch.zeros(n, dtype=torch.bool, device=device)
+            observed_mask[col] = torch.zeros(batch_size, dtype=torch.bool, device=device)
 
     if guidance_scale_fn is None:
         guidance_scale_fn = lambda t: 0.0
 
     ts = torch.linspace(1.0, 0.0, num_steps + 1, device=device)
     for i in range(num_steps):
-        t = ts[i].unsqueeze(0).expand(n)
-        t_next = ts[i + 1].unsqueeze(0).expand(n)
+        t = ts[i].unsqueeze(0).expand(batch_size)
+        t_next = ts[i + 1].unsqueeze(0).expand(batch_size)
         xt = sample_step(
             xt,
             t,
@@ -162,3 +132,71 @@ def sample_table(
         ordinal_cutpoints,
         nominal_index_maps or {},
     )
+
+
+def sample_table(
+    model: Denoiser,
+    registry: ColumnRegistry,
+    schedules: dict[str, ColumnSchedule],
+    n: int,
+    num_steps: int,
+    observed: dict[str, torch.Tensor] | None = None,
+    observed_mask: dict[str, torch.Tensor] | None = None,
+    constraint_fns: list[Callable] | None = None,
+    guidance_scale_fn: Callable[[torch.Tensor], float] | None = None,
+    numerical_encoders: dict | None = None,
+    ordinal_cutpoints: dict | None = None,
+    nominal_index_maps: dict | None = None,
+    batch_size: int | None = None,
+) -> tuple[pd.DataFrame, dict]:
+    """Sample a synthetic table end to end, optionally in batches to bound memory."""
+    if batch_size is None or n <= batch_size:
+        return _sample_single_batch(
+            model,
+            registry,
+            schedules,
+            n,
+            num_steps,
+            observed,
+            observed_mask,
+            constraint_fns,
+            guidance_scale_fn,
+            numerical_encoders,
+            ordinal_cutpoints,
+            nominal_index_maps,
+        )
+
+    all_frames = []
+    all_diags: dict = defaultdict(list)
+    remaining = n
+    while remaining > 0:
+        cur = min(batch_size, remaining)
+        sub_observed = None
+        sub_observed_mask = None
+        if observed is not None:
+            sub_observed = {col: observed[col][:cur] for col in observed}
+            sub_observed_mask = {col: observed_mask[col][:cur] for col in observed_mask}
+        frame, diags = _sample_single_batch(
+            model,
+            registry,
+            schedules,
+            cur,
+            num_steps,
+            sub_observed,
+            sub_observed_mask,
+            constraint_fns,
+            guidance_scale_fn,
+            numerical_encoders,
+            ordinal_cutpoints,
+            nominal_index_maps,
+        )
+        all_frames.append(frame)
+        for col, d in diags.items():
+            all_diags[col].append(d)
+        remaining -= cur
+
+    out_df = pd.concat(all_frames, ignore_index=True).iloc[:n]
+    diagnostics: dict = {}
+    for col, parts in all_diags.items():
+        diagnostics[col] = {k: np.concatenate([p[k] for p in parts])[:n] for k in parts[0]}
+    return out_df, diagnostics

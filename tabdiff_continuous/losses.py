@@ -75,8 +75,14 @@ def total_loss(
     model: Denoiser,
     lambda_repel: float,
     margin: float,
+    t: torch.Tensor | None = None,
 ) -> torch.Tensor:
-    """Aggregate per-column losses."""
+    """Aggregate per-column losses.
+
+    Args:
+        t: diffusion timestep used to create the noisy batch. Required for the
+           mixture NLL so the loss is evaluated at the noise level seen by the model.
+    """
     total = torch.tensor(0.0, device=next(iter(x0_hat.values())).device)
     for col, spec in registry.items():
         m = mask.get(col, torch.zeros_like(x0_hat[col], dtype=torch.bool))
@@ -85,8 +91,8 @@ def total_loss(
             loss = loss + lambda_repel * repulsion_loss(model.nominal_tables[col].E_live, margin)
             total = total + loss
         elif spec.type == ColumnType.NUMERICAL and spec.heavy_tailed:
-            sigma = schedules[col].sigma(torch.rand(1, device=x0_hat[col].device))
-            total = total + mixture_nll(x0_hat[col], x0[col], m, schedules[col], sigma)
+            sigma_t = schedules[col].sigma(t) if t is not None else schedules[col].sigma(torch.rand(x0_hat[col].size(0), device=x0_hat[col].device))
+            total = total + mixture_nll(x0_hat[col], x0[col], m, schedules[col], sigma_t)
         else:
             total = total + masked_l2(x0_hat[col], x0[col], m)
     return total

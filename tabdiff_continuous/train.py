@@ -43,8 +43,6 @@ def phase_0_embedding_warm_start(
         # Sensible default: half of mean pairwise distance for well-separated init.
         min_separation = 0.5
 
-    optimizer = optim.Adam([model.nominal_tables[c].E_live for c in nominal_cols], lr=lr)
-
     for col in nominal_cols:
         spec = registry[col]
         indices = category_indices[col]
@@ -206,6 +204,7 @@ def phase_1_joint_training(
             model,
             lambda_repel=lambda_repel,
             margin=margin,
+            t=t,
         )
 
         optimizer.zero_grad()

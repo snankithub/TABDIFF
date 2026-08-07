@@ -1,0 +1,41 @@
+# TabDiff-Continuous default configuration
+
+dataset:
+  ordinal_columns: []
+
+tail_threshold: 3.0
+embedding_dim_fn: "min(50, round(cardinality**0.25 * 8))"
+
+diffusion:
+  sigma_min: 0.002
+  sigma_max: 80.0
+  pi_logit_init: 2.0
+  nu_mode: "fixed_grid"  # alternative: "learned"
+  nu_grid: [3, 5, 10]
+
+model:
+  embed_dim: 64
+  hidden_dim: 128
+  num_layers: 4
+  num_heads: 4
+  dropout: 0.0
+
+embedding:
+  ema_decay: 0.999
+
+training:
+  lr: 1e-3
+  batch_size: 256
+  warm_start_steps: 2000
+  min_separation: 0.5
+  train_steps: 10000
+  val_interval: 500
+  checkpoint_dir: "./checkpoints"
+
+loss:
+  lambda_repel: 0.05
+  margin: 0.5  # per-dataset default is 0.5 * sqrt(embedding_dim)
+
+sampling:
+  num_steps: 50
+  guidance_scale_max: 5.0

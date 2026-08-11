@@ -40,8 +40,6 @@ from sklearn.exceptions import ConvergenceWarning
 #     metric_list used below. See the optional DCR cell near the end of the notebook.
 #   - plot_density calls the restored, genuinely plotly/PIL-based `plot_density` (next-next
 #     cell) instead of the matplotlib `plot_density_grid` stand-in.
-from sdmetrics.reports.single_table import QualityReport, DiagnosticReport
-from sdmetrics.single_table import LogisticDetection
 
 
 def reorder(real_data, syn_data, info):
@@ -709,7 +707,6 @@ def get_evaluator(problem_type):
 # previous pass's matplotlib approximation. Uses sdmetrics.visualization + plotly + kaleido to
 # render each column, then stitches the PNGs into one PIL.Image grid via PIL, exactly as the
 # original does.
-from sdmetrics.visualization import get_column_plot
 
 
 def plot_density(syn_data, real_data, info, num_per_row=3):

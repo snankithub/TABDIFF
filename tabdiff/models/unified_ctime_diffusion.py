@@ -112,6 +112,7 @@ class UnifiedCtimeDiffusion(nn.Module):
                 t = self.num_schedule.inverse_to_t(sigma_num)
             assert not torch.any((t < 0) + (t > 1))
             sigma_cat = self.cat_schedule.total_noise(t)
+            dsigma_cat = self.cat_schedule.rate_noise(t)
 
         alpha = torch.exp(-sigma_cat)
         move_chance = -torch.expm1(-sigma_cat)

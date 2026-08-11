@@ -1,6 +1,9 @@
 import os
 import time
 import math
+import json
+import glob
+from tqdm import tqdm
 from copy import deepcopy
 import numpy as np
 import pandas as pd
@@ -115,7 +118,7 @@ class Trainer:
         best_loss = np.inf
         best_ema_loss = np.inf
         start_time = time.time()
-        print_with_bar(f"Starting Trainin Loop, total number of epoch = {self.steps}")
+        print_with_bar(f"Starting Training Loop, total number of epoch = {self.steps}")
         self.logger.define_metric("epoch")
         self.logger.define_metric("*", step_metric="epoch")
 
@@ -133,7 +136,7 @@ class Trainer:
                 frac_done = epoch / self.steps
                 closs_weight = self.c_lambda * (1 - frac_done)
             else:
-                raise NotImplementedError(f"The continuous loss weight schedule {self.closs_weight_schedule} is not implemneted")
+                raise NotImplementedError(f"The continuous loss weight schedule {self.closs_weight_schedule} is not implemented")
 
             curr_dloss = 0.0
             curr_closs = 0.0
@@ -244,7 +247,7 @@ class Trainer:
             self.logger.log(log_dict)
 
         end_time = time.time()
-        print_with_bar(f"Ending Trainnig Loop, totoal training time = {end_time - start_time}")
+        print_with_bar(f"Ending Training Loop, total training time = {end_time - start_time}")
         self.logger.log({'training_time': end_time - start_time})
 
     def test(self):

@@ -93,7 +93,7 @@ class Precond(nn.Module):
         x_num = x_num.to(torch.float32)
         sigma = sigma.to(torch.float32)
         assert sigma.ndim == 2
-        if sigma.dim() > 1:  # if learnable column-wise noise schedule, sigma conditioning uses the default rho=7 schedule
+        if sigma.shape[-1] > 1:  # if learnable column-wise noise schedule, sigma conditioning uses the default rho=7 schedule
             sigma_cond = (0.002 ** (1 / 7) + t * (80 ** (1 / 7) - 0.002 ** (1 / 7))).pow(7)
         else:
             sigma_cond = sigma

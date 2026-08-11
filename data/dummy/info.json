@@ -1,0 +1,1 @@
+{"name": "dummy", "task_type": "binclass", "target_col_idx": [4], "num_col_idx": [0, 1], "cat_col_idx": [2, 3], "column_names": ["col_0", "col_1", "col_2", "col_3", "target"], "metadata": {"columns": {"0": {"sdtype": "numerical"}, "1": {"sdtype": "numerical"}, "2": {"sdtype": "categorical"}, "3": {"sdtype": "categorical"}, "4": {"sdtype": "categorical"}}}}
